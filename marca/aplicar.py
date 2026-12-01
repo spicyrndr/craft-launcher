@@ -374,6 +374,8 @@ def pruebas(a):
     """Las pruebas del original que comprueban valores de la marca esperan ahora los de Spicy Suite,
     así siguen probando lo mismo: que cada enlace abre su página y que el launcher elige sus
     propios archivos al actualizarse."""
+    # Las pruebas que lanzan el ejecutable lo buscan por su nombre, que en Spicy Suite es spicy-suite.
+    a.cambiar_en_todos('env!("CARGO_BIN_EXE_artcraft-launcher")', f'env!("CARGO_BIN_EXE_{ID}")', minimo=1)
     u = "crates/ui-egui/tests/ui.rs"
     a.cambiar(u, '"artcraft-launcher"', f'"{ID}"', veces=None)
     a.cambiar(u, 'sites.contains(&"https://getartcraft.com".to_string())', f'sites.contains(&"{SITIO}".to_string())')
