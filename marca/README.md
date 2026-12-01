@@ -26,6 +26,12 @@ Cambia lo que se ve y lo que identifica al launcher:
   carpetas `Spicy Suite`, editor «Spicy Render» y otro puerto para la instancia única.
 - **Actualizaciones del launcher:** se buscan en `spicyrndr/craft-launcher`, no en el original.
   Si no, la primera actualización devolvería ArtCraft Launcher.
+- **craft-libs:** desde la 0.5, la instalación y la autoactualización viven en la biblioteca
+  `craft-update` de [storytold/craft-libs](https://github.com/storytold/craft-libs), que trae su
+  propia definición del launcher. `aplicar.py` descarga craft-libs en la versión exacta que pide el
+  original (en `.spicy-libs/`), le cambia solo esa identidad (nombre, repositorio, identificador,
+  editor) y hace que Cargo la use en lugar de la de GitHub. Si al final el launcher todavía apuntara
+  a `storytold/craft-launcher` para actualizarse, el flujo se detiene sin publicar.
 
 No cambia nada de la lógica: el catálogo de programas, de dónde se descargan, la verificación con
 SHA-256, la instalación, la detección de programas instalados (que reconoce al editor «Learning

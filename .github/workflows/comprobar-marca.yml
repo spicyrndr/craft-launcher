@@ -1,5 +1,6 @@
 # Prueba rápida al cambiar la marca: aplica marca/aplicar.py a la última versión publicada de
-# ArtCraft Launcher, sin compilar. Tarda menos de un minuto.
+# ArtCraft Launcher y comprueba que Cargo use craft-libs con la marca, sin compilar. Tarda un par de
+# minutos.
 
 name: Comprobar la marca
 
@@ -34,3 +35,14 @@ jobs:
           persist-credentials: false
       - name: Aplicar la marca a ${{ steps.version.outputs.etiqueta }}
         run: python3 spicy/marca/aplicar.py codigo
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # v1
+        with:
+          toolchain: stable
+      - name: Cargo usa craft-libs con la marca
+        working-directory: codigo
+        run: |
+          cargo metadata --format-version 1 >/dev/null
+          if grep -A2 '^name = "craft-update"$' Cargo.lock | grep -q '^source = '; then
+            echo "::error::Cargo.lock sigue usando craft-update de GitHub: Spicy Suite se actualizaría desde ArtCraft"
+            exit 1
+          fi

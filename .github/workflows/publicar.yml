@@ -99,6 +99,16 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet 'pillow>=12' ds_store==1.3.3 mac_alias==2.2.3
       - name: Aplicar la marca
         run: python3 spicy/marca/aplicar.py codigo
+      # aplicar.py pone la copia de craft-libs con la marca en lugar de la de GitHub; aquí Cargo.lock
+      # se pone al día y se comprueba que craft-update (la que actualiza el launcher) sea esa copia.
+      - name: Usar craft-libs con la marca
+        working-directory: codigo
+        run: |
+          cargo metadata --format-version 1 >/dev/null
+          if grep -A2 '^name = "craft-update"$' Cargo.lock | grep -q '^source = '; then
+            echo "::error::Cargo.lock sigue usando craft-update de GitHub: Spicy Suite se actualizaría desde ArtCraft"
+            exit 1
+          fi
       - name: Íconos, logo del instalador y fondo del DMG
         working-directory: codigo
         run: |

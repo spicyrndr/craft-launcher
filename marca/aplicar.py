@@ -10,9 +10,14 @@ Cada regla debe encontrar el texto que busca: si el original cambió esa línea,
 detiene con el archivo y la regla en vez de dejar una compilación a medias.
 """
 
+import os
 import pathlib
+import re
 import shutil
+import stat
+import subprocess
 import sys
+import tomllib
 
 MARCA = pathlib.Path(__file__).resolve().parent
 ACTIVOS = MARCA / "activos"
@@ -31,6 +36,12 @@ GUID_ESCRITORIO = "CA9FEAE1-1671-46D7-8195-000054E23549"
 # Otro puerto que el original, para que Spicy Suite y ArtCraft Launcher no se confundan si los dos
 # están abiertos en la misma computadora.
 PUERTO = "47_431"
+
+# Desde la 0.5, la instalación y la autoactualización viven en la biblioteca craft-update de
+# storytold/craft-libs, con su propia definición del launcher. Se descarga en la versión exacta que
+# pide el original, dentro del código, y Cargo la usa en lugar de la de GitHub (ver biblioteca()).
+LIBS_URL = "https://github.com/storytold/craft-libs"
+LIBS = ".spicy-libs"
 
 # Archivos de texto donde aparecen el nombre y la identidad del launcher.
 TEXTO = (".rs", ".tsv", ".toml", ".ps1", ".wxs", ".wxl", ".sh", ".in", ".py", ".txt")
@@ -166,12 +177,14 @@ def catalogo(a):
     # El launcher lleva su propio identificador de macOS; las apps conservan el suyo.
     a.cambiar(
         c,
-        '    pub fn bundle_id(&self) -> String {\n        format!("ai.storyteller.{}", self.id)\n    }',
+        '    pub fn bundle_id(&self) -> String {\n'
+        '        self.bundle.map_or_else(|| format!("ai.storyteller.{}", self.id), str::to_string)\n'
+        '    }',
         '    pub fn bundle_id(&self) -> String {\n'
         '        if self.id == LAUNCHER_ID {\n'
         f'            return "{ID_APP}".to_string();\n'
         '        }\n'
-        '        format!("ai.storyteller.{}", self.id)\n'
+        '        self.bundle.map_or_else(|| format!("ai.storyteller.{}", self.id), str::to_string)\n'
         '    }',
     )
 
@@ -179,9 +192,8 @@ def catalogo(a):
 def identidad(a):
     a.cambiar("apps/artcraft-launcher/src/main.rs", 'const APP_ID: &str = "ai.storyteller.artcraft-launcher";', f'const APP_ID: &str = "{ID_APP}";')
     a.cambiar("crates/native/src/login.rs", 'const ID: &str = "ai.storyteller.artcraft-launcher";', f'const ID: &str = "{ID_APP}";')
-    s = "crates/native/src/self_update.rs"
-    a.cambiar(s, r'r"Software\Learning Machines LLC\Spicy Suite"', rf'r"Software\{EDITOR}\{NOMBRE}"')
-    a.cambiar(s, "<string>ai.storyteller.artcraft-launcher</string>", f"<string>{ID_APP}</string>")
+    # La clave del registro y el identificador de macOS de la autoactualización están ahora en
+    # craft-update: ver biblioteca().
     u = "crates/native/src/single_instance.rs"
     a.cambiar(u, "const PORT: u16 = 47_413;", f"const PORT: u16 = {PUERTO};")
     a.cambiar(u, "artcraft-launcher:", f"{ID}:", veces=None)
@@ -227,7 +239,7 @@ def interfaz(a):
 def windows(a):
     p = "packaging/windows/package.ps1"
     a.cambiar(p, "$Pkg = 'artcraft-launcher'", f"$Pkg = '{ID}'")
-    a.cambiar(p, "cargo build --release --locked -p $Pkg --target $Target", "cargo build --release --locked -p artcraft-launcher --target $Target")
+    a.cambiar(p, "cargo build --release --locked -p $Pkg -p $GatewayPkg --target $Target", "cargo build --release --locked -p artcraft-launcher -p $GatewayPkg --target $Target")
     a.cambiar(p, "FromHtml('#2d81ff')", "FromHtml('#e43330')")
     w = "packaging/windows/artcraft-launcher.wxs"
     a.cambiar(w, "Learning Machines LLC", EDITOR, veces=None)
@@ -261,11 +273,95 @@ def macos(a):
     )
 
 
+def borrar_carpeta(carpeta):
+    # Git deja sus objetos de solo lectura: en Windows hay que quitárselo para poder borrarlos.
+    def escribible(funcion, ruta, _):
+        os.chmod(ruta, stat.S_IWRITE)
+        funcion(ruta)
+
+    shutil.rmtree(carpeta, onerror=escribible)
+
+
+def descargar_libs(rev, destino):
+    """Copia de storytold/craft-libs en la versión `rev`, sin historial."""
+    if destino.exists():
+        borrar_carpeta(destino)
+    destino.mkdir(parents=True)
+    git = ["git", "-C", str(destino), "-c", "core.autocrlf=false"]
+    for orden in (["init", "-q"], ["remote", "add", "origin", LIBS_URL], ["fetch", "-q", "--depth", "1", "origin", rev], ["checkout", "-q", "FETCH_HEAD"]):
+        r = subprocess.run(git + orden, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise ReglaRota(f"no se pudo descargar craft-libs {rev[:9]}: {r.stderr.strip()}")
+    borrar_carpeta(destino / ".git")
+
+
+def biblioteca(a):
+    """craft-update instala y actualiza el launcher y trae su propia definición de él (nombre,
+    repositorio, identificador). Sin la marca, Spicy Suite buscaría sus actualizaciones en
+    storytold/craft-launcher y se reemplazaría por ArtCraft Launcher. Se cambia solo esa
+    identidad; la lógica de instalación y la de las apps quedan como en el original."""
+    m = re.search(r'^craft-update = \{[^}\n]*git = "' + re.escape(LIBS_URL) + r'", rev = "([0-9a-f]{40})"', a.leer("Cargo.toml"), re.M)
+    if not m:
+        raise ReglaRota("Cargo.toml: no se encontró craft-update de craft-libs con una versión fija (rev)")
+    rev = m.group(1)
+    if not (a.ruta(LIBS) / "Cargo.toml").is_file():
+        descargar_libs(rev, a.ruta(LIBS))
+
+    u = f"{LIBS}/crates/update/src"
+    a.cambiar(
+        f"{u}/suite.rs",
+        'pub const LAUNCHER: App = App::new("artcraft-launcher", "ArtCraft Launcher", "Installs and updates the Craft App Suite", "storytold/craft-launcher");',
+        f'pub const LAUNCHER: App = App {{\n'
+        f'    developer: "{EDITOR}",\n'
+        f'    bundle_id_override: Some("{ID_APP}"),\n'
+        f'    ..App::new("{ID}", "{NOMBRE}", "Installs and updates the Craft App Suite", "{REPO}")\n'
+        f'}};',
+    )
+    a.cambiar(f"{u}/status.rs", 'Self::Launcher => "ArtCraft Launcher",', f'Self::Launcher => "{NOMBRE}",')
+    a.cambiar(f"{u}/install/macos.rs", "wasn't installed by ArtCraft Launcher", f"wasn't installed by {NOMBRE}")
+    a.cambiar(f"{u}/install/linux.rs", "wasn't installed by ArtCraft Launcher", f"wasn't installed by {NOMBRE}")
+    # Cómo se reconoce la instalación de Windows del propio launcher: el MSI de Spicy Suite registra
+    # «Spicy Render» como editor y su carpeta en HKCU\Software\Spicy Render. Las apps siguen con
+    # «Learning Machines LLC».
+    a.cambiar(
+        f"{u}/msi_copy.rs",
+        r'open_subkey(format!(r"Software\Learning Machines LLC\{}", app.name))',
+        r'open_subkey(format!(r"Software\{}\{}", if app.id == crate::suite::LAUNCHER.id { "'
+        + EDITOR
+        + r'" } else { "Learning Machines LLC" }, app.name))',
+    )
+    a.cambiar(
+        f"{u}/detect.rs",
+        "    publisher == PUBLISHER && app.names().any(|n| n == display_name)",
+        f'    (publisher == PUBLISHER || (app.id == crate::suite::LAUNCHER.id && publisher == "{EDITOR}")) && app.names().any(|n| n == display_name)',
+    )
+
+    # Cargo compila con esta copia en vez de la de GitHub: todas las bibliotecas de craft-libs de
+    # esta versión, para que haya una sola copia de cada una. Cargo.lock se pone al día después
+    # (cargo metadata, en el flujo).
+    carpetas = {}
+    for manifiesto in a.ruta(LIBS).glob("crates/*/Cargo.toml"):
+        n = re.search(r'^name\s*=\s*"([^"]+)"', manifiesto.read_text(encoding="utf-8"), re.M)
+        if n:
+            carpetas[n.group(1)] = manifiesto.parent.relative_to(a.raiz).as_posix()
+    lock = tomllib.loads(a.leer("Cargo.lock"))
+    usadas = sorted({p["name"] for p in lock["package"] if p.get("source", "").startswith(f"git+{LIBS_URL}") and p["source"].endswith(f"#{rev}")})
+    if "craft-update" not in usadas:
+        raise ReglaRota(f"Cargo.lock no usa craft-update de craft-libs {rev[:9]}")
+    faltan = [n for n in usadas if n not in carpetas]
+    if faltan:
+        raise ReglaRota(f"craft-libs {rev[:9]} no tiene las bibliotecas {', '.join(faltan)}")
+    a.cambiar("Cargo.toml", 'members = ["crates/*", "apps/*", "xtask"]\n', f'members = ["crates/*", "apps/*", "xtask"]\nexclude = ["{LIBS}"]\n')
+    parche = f'\n# Spicy Suite: craft-libs {rev[:9]} con la marca (marca/aplicar.py).\n[patch."{LIBS_URL}"]\n'
+    parche += "".join(f'{n} = {{ path = "{carpetas[n]}" }}\n' for n in usadas)
+    a.escribir("Cargo.toml", a.leer("Cargo.toml").rstrip("\n") + "\n" + parche)
+    a.hechos += len(usadas)
+
+
 def pruebas(a):
     """Las pruebas del original que comprueban valores de la marca esperan ahora los de Spicy Suite,
     así siguen probando lo mismo: que cada enlace abre su página y que el launcher elige sus
     propios archivos al actualizarse."""
-    a.cambiar("crates/native/src/self_update.rs", '"artcraft-launcher-0.2.0-', f'"{ID}-0.2.0-', veces=None)
     u = "crates/ui-egui/tests/ui.rs"
     a.cambiar(u, '"artcraft-launcher"', f'"{ID}"', veces=None)
     a.cambiar(u, 'sites.contains(&"https://getartcraft.com".to_string())', f'sites.contains(&"{SITIO}".to_string())')
@@ -330,10 +426,28 @@ def revisar(a):
     }
     quedan = []
     for rel in a.archivos():
+        if rel.endswith("/tests.rs") or "/tests/" in rel:
+            continue
         texto = a.leer(rel)
+        if rel.endswith(".rs"):
+            # Sin el módulo de pruebas ni los comentarios: ahí el original puede citar su propio
+            # repositorio o identificador como ejemplo.
+            texto = re.split(r"\n#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\(crate\))? )?mod \w+", texto)[0]
+            texto = "\n".join(l for l in texto.split("\n") if not l.strip().startswith("//"))
         for viejo, permitido in prohibido.items():
-            if viejo in texto and rel not in permitido and not rel.endswith("/tests.rs") and "/tests/" not in rel:
+            if viejo in texto and rel not in permitido:
                 quedan.append(f"{rel}: {viejo!r} ×{texto.count(viejo)}")
+    # Lo que decide de dónde se actualiza el launcher tiene que apuntar a este repositorio.
+    actualiza = {
+        "crates/core/src/catalog.rs": f'pub const LAUNCHER_REPO: &str = "{REPO}";',
+        f"{LIBS}/crates/update/src/suite.rs": f'..App::new("{ID}", "{NOMBRE}", "Installs and updates the Craft App Suite", "{REPO}")',
+        "Cargo.toml": 'craft-update = { path = "',
+    }
+    for rel, debe in actualiza.items():
+        if debe not in a.leer(rel):
+            quedan.append(f"{rel}: falta {debe!r}: Spicy Suite se actualizaría desde otro lugar")
+    if '"storytold/craft-launcher"' in a.leer(f"{LIBS}/crates/update/src/suite.rs"):
+        quedan.append(f"{LIBS}/crates/update/src/suite.rs: el launcher sigue apuntando a storytold/craft-launcher")
     return quedan
 
 
@@ -359,7 +473,7 @@ def main(args):
             iconos(a)
             print("íconos listos")
             return 0
-        for paso in (nombres, catalogo, identidad, interfaz, windows, macos, pruebas, activos):
+        for paso in (nombres, catalogo, identidad, biblioteca, interfaz, windows, macos, pruebas, activos):
             paso(a)
         quedan = revisar(a)
     except ReglaRota as e:
