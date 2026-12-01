@@ -258,6 +258,18 @@ def windows(a):
     a.cambiar(k, "$AppId = 'ai.storyteller.artcraft-launcher'", f"$AppId = '{ID_APP}'")
     a.cambiar("packaging/windows/sign.ps1", "'https://github.com/storytold/craft-launcher'", f"'https://github.com/{REPO}'")
     a.cambiar("packaging/windows/portable.txt", "artcraft-launcher.exe", f"{ID}.exe")
+    # Lo que check-install-policy.ps1 compara con el MSI ya compilado: debe describir el de Spicy Suite.
+    j = "packaging/windows/install-policy.json"
+    a.cambiar(j, '"id": "artcraft-launcher",', f'"id": "{ID}",')
+    a.cambiar(j, '"name": "ArtCraft Launcher",', f'"name": "{NOMBRE}",')
+    a.cambiar(j, '"upgradeCode": "1AC08DBF-D4CF-4BA4-A81E-CAA5C1004974",', f'"upgradeCode": "{UPGRADE_CODE}",')
+    a.cambiar(j, '"artcraft-launcher.wxs"', f'"{ID}.wxs"')
+    a.cambiar(j, '"assets/app-icon/artcraft-launcher.ico"', f'"assets/app-icon/{ID}.ico"')
+    a.cambiar(j, '"artcraft-launcher.en-us.wxl"', f'"{ID}.en-us.wxl"')
+    a.cambiar(j, '"artcraft-launcher.exe"', f'"{ID}.exe"')
+    a.cambiar(j, '"Software\\\\Learning Machines LLC\\\\ArtCraft Launcher"', f'"Software\\\\{EDITOR}\\\\{NOMBRE}"', veces=4)
+    a.cambiar(j, "App Paths\\\\artcraft-launcher.exe", f"App Paths\\\\{ID}.exe")
+    a.cambiar(j, '"[#ArtCraftLauncherExe]"', '"[#SpicySuiteExe]"')
 
 
 def macos(a):
@@ -365,6 +377,7 @@ def pruebas(a):
     u = "crates/ui-egui/tests/ui.rs"
     a.cambiar(u, '"artcraft-launcher"', f'"{ID}"', veces=None)
     a.cambiar(u, 'sites.contains(&"https://getartcraft.com".to_string())', f'sites.contains(&"{SITIO}".to_string())')
+    a.cambiar(u, 'assert_eq!(sites, vec!["https://getartcraft.com".to_string()], "{sites:?}");', f'assert_eq!(sites, vec!["{SITIO}".to_string()], "{{sites:?}}");')
     a.cambiar(
         u,
         '    assert_eq!(click_opens(&mut h, "X").as_deref(), Some("https://x.com/get_artcraft"));\n'
