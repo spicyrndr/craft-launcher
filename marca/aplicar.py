@@ -87,6 +87,20 @@ class Arbol:
         self.escribir(rel, texto.replace(viejo, nuevo))
         self.hechos += n
 
+    def cambiar_en_pruebas(self, rel, viejo, nuevo):
+        """Como cambiar(), pero solo dentro del módulo de pruebas del archivo (`#[cfg(test)] mod …`):
+        el código que se compila en la app no se toca. Exige al menos una aparición."""
+        texto = self.leer(rel)
+        m = re.search(r"\n#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\(crate\))? )?mod \w+", texto)
+        if not m:
+            raise ReglaRota(f"{rel}: no tiene módulo de pruebas")
+        codigo, pruebas = texto[: m.start()], texto[m.start() :]
+        n = pruebas.count(viejo)
+        if n == 0:
+            raise ReglaRota(f"{rel}: las pruebas ya no tienen {viejo!r}")
+        self.escribir(rel, codigo + pruebas.replace(viejo, nuevo))
+        self.hechos += n
+
     def cambiar_en_todos(self, viejo, nuevo, minimo=1, excepto=()):
         """Cambia `viejo` por `nuevo` en todo el alcance; exige al menos `minimo` apariciones."""
         total = 0
@@ -376,6 +390,15 @@ def pruebas(a):
     propios archivos al actualizarse."""
     # Las pruebas que lanzan el ejecutable lo buscan por su nombre, que en Spicy Suite es spicy-suite.
     a.cambiar_en_todos('env!("CARGO_BIN_EXE_artcraft-launcher")', f'env!("CARGO_BIN_EXE_{ID}")', minimo=1)
+    # Versiones de ejemplo del launcher: sus archivos se llaman como los de Spicy Suite, para que
+    # las pruebas sigan comprobando que el launcher elige los suyos al actualizarse.
+    for rel in ("crates/native/src/self_update.rs", "crates/native/src/backend.rs"):
+        a.cambiar_en_pruebas(rel, '"artcraft-launcher-', f'"{ID}-')
+    a.cambiar_en_pruebas("crates/native/src/backend.rs", '"artcraft-launcher.exe"', f'"{ID}.exe"')
+    # El catálogo firmado de ejemplo describe el launcher que lo lee.
+    a.cambiar_en_pruebas("crates/core/src/feed.rs", '[launcher]\nid = "artcraft-launcher"', f'[launcher]\nid = "{ID}"')
+    # Inicio automático en Linux: la entrada lleva el identificador de la app.
+    a.cambiar_en_pruebas("crates/native/src/login.rs", "ai.storyteller.artcraft-launcher", ID_APP)
     u = "crates/ui-egui/tests/ui.rs"
     a.cambiar(u, '"artcraft-launcher"', f'"{ID}"', veces=None)
     a.cambiar(u, 'sites.contains(&"https://getartcraft.com".to_string())', f'sites.contains(&"{SITIO}".to_string())')
