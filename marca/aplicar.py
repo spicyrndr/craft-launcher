@@ -395,8 +395,10 @@ def pruebas(a):
     for rel in ("crates/native/src/self_update.rs", "crates/native/src/backend.rs"):
         a.cambiar_en_pruebas(rel, '"artcraft-launcher-', f'"{ID}-')
     a.cambiar_en_pruebas("crates/native/src/backend.rs", '"artcraft-launcher.exe"', f'"{ID}.exe"')
-    # El catálogo firmado de ejemplo describe el launcher que lo lee.
+    # El catálogo firmado de ejemplo describe el launcher que lo lee: su identificador y su
+    # repositorio (el catálogo solo vale si el repositorio coincide con el del launcher).
     a.cambiar_en_pruebas("crates/core/src/feed.rs", '[launcher]\nid = "artcraft-launcher"', f'[launcher]\nid = "{ID}"')
+    a.cambiar_en_pruebas("crates/core/src/feed.rs", "storytold/craft-launcher", REPO)
     # Inicio automático en Linux: la entrada lleva el identificador de la app.
     a.cambiar_en_pruebas("crates/native/src/login.rs", "ai.storyteller.artcraft-launcher", ID_APP)
     u = "crates/ui-egui/tests/ui.rs"
